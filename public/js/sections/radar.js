@@ -75,6 +75,10 @@ const MAP_MAX_ZOOM = 19;
 // not have. NEXRAD reaches zoom 16, so this leaves it untouched.
 const ZOOM_HEADROOM = 2;
 
+// The opening view: Florida from Pensacola to Key West, plus a margin of the
+// Gulf, south Georgia and the western Bahamas. [[south, west], [north, east]].
+const FLORIDA_VIEW = [[23.8, -88.4], [31.6, -78.9]];
+
 // Longest we will sit on a progress bar. Every tile resolves one way or the
 // other — a failed image still calls `done` — but a map that never gets a size
 // never asks for tiles at all, and a bar that hangs forever is worse than one
@@ -149,14 +153,36 @@ export function radarSection() {
   let announcing = false;
   let progressTimer = null;
 
+  /**
+   * The view the map opens on: all of Florida and a margin of the Gulf, the
+   * Keys and the Bahamas around it, for any home inside that box. Anywhere
+   * else gets the old close-in view centred on home.
+   */
+  function homeView(place, animate = false) {
+    if (!map) return;
+    const [[s, w], [n, e]] = FLORIDA_VIEW;
+    const inside = place && place.lat >= s && place.lat <= n && place.lon >= w && place.lon <= e;
+    if (!place || inside) map.fitBounds(FLORIDA_VIEW, { animate });
+    else map.setView([place.lat, place.lon], Math.max(map.getZoom(), 8), { animate });
+  }
+
   function ensureMap() {
     if (map) return map;
     const place = getLocation();
     map = createMap(mapEl, {
-      center: place ? [place.lat, place.lon] : [39, -98],
-      zoom: place ? 8 : 4,
+      center: place ? [place.lat, place.lon] : [28, -83.5],
+      zoom: 6,
     });
     observeSize(map, mapEl);
+    // The card is built before it is in the page, so the first fit is done
+    // against a zero-sized box. Fit again once it has a real size.
+    const firstSize = new ResizeObserver(() => {
+      if (!mapEl.clientWidth || !mapEl.clientHeight) return;
+      firstSize.disconnect();
+      map.invalidateSize({ animate: false });
+      homeView(getLocation());
+    });
+    firstSize.observe(mapEl);
     // Panning brings different ground into view and zooming changes the tile
     // grid the drift was measured on, so both are worth re-reading.
     map.on('zoomend moveend', () => scheduleMotion(1200));
@@ -493,7 +519,7 @@ export function radarSection() {
   });
   recenter.addEventListener('click', () => {
     const place = getLocation();
-    if (place && map) map.setView([place.lat, place.lon], Math.max(map.getZoom(), 8), { animate: true });
+    if (map) homeView(getLocation(), true);
   });
 
   /* --------------------------------------------------------- fullscreen -- */
@@ -611,12 +637,17 @@ export function radarSection() {
     }
   }
 
+  let placedOnce = false;
   onLocation((place) => {
     ensureMap();
     if (!place) return;
     if (marker) marker.remove();
     marker = homeMarker(map, place.lat, place.lon, place.label);
-    map.setView([place.lat, place.lon], Math.max(map.getZoom(), 8), { animate: false });
+    // A move that stays on screen (follow mode, mostly) leaves the view alone;
+    // one that lands off screen goes back to the opening view.
+    const first = !placedOnce;
+    placedOnce = true;
+    if (first || !map.getBounds().contains([place.lat, place.lon])) homeView(place);
     ui.setSubtitle(`Last hour of precipitation near ${place.label}`);
     // Moving can cross into or out of NEXRAD's footprint, which changes both
     // the feed and the tile geometry, so the frames are refetched for the point.

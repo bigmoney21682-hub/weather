@@ -17,6 +17,9 @@ import {
   stopFollowing,
   isFollowing,
   isDeviceFix,
+  isSaved,
+  wantsFollow,
+  relabelCoordinatePlaces,
   placeId,
   COARSE_FIX_M,
 } from './store.js';
@@ -111,12 +114,7 @@ export function locationBar() {
     }
   });
 
-  follow.addEventListener('click', () => {
-    if (isFollowing()) {
-      stopFollowing();
-      say('');
-      return;
-    }
+  function beginFollowing() {
     say('Following this device — the forecast will move with you.');
     startFollowing({
       onFix(place) {
@@ -126,7 +124,19 @@ export function locationBar() {
         say(err.message, { error: !err.transient, help: err.help || [] });
       },
     });
+  }
+
+  follow.addEventListener('click', () => {
+    if (isFollowing()) {
+      stopFollowing();
+      say('');
+      return;
+    }
+    beginFollowing();
   });
+
+  // Follow mode stays on across reloads and reboots until it is switched off.
+  if (wantsFollow()) beginFollowing();
 
   onFollowChange((on) => {
     follow.classList.toggle('on', on);
@@ -167,6 +177,7 @@ export function locationBar() {
             (place.accuracyM ? ` · ${accuracyLabel(place.accuracyM)}` : ''),
         }),
       ),
+      saveButton(place),
       el('button', {
         class: 'loc-clear',
         type: 'button',
@@ -230,12 +241,31 @@ export function locationBar() {
     );
   });
 
-  // Anywhere the user actually lands becomes a pill, so the list builds itself.
-  // A drive is not a series of choices, though, so follow-mode fixes are left
-  // out — otherwise an hour on the highway would bury the list.
-  onLocation((place) => {
-    if (place && !place.follow) savePlace(place);
+  // Places become pills only when saved with the button — searching somewhere
+  // once no longer adds it to the list.
+  function saveButton(place) {
+    const on = isSaved(place);
+    return el('button', {
+      class: `btn loc-save${on ? ' on' : ''}`,
+      type: 'button',
+      'aria-pressed': String(on),
+      title: on ? `Remove ${place.label} from saved places` : `Save ${place.label}`,
+      text: on ? '★ Saved' : '☆ Save',
+      onClick() {
+        if (isSaved(place)) removePlace(placeId(place));
+        else savePlace(place);
+      },
+    });
+  }
+
+  // The button's state follows the list, wherever the list changes.
+  onSavedPlaces(() => {
+    const place = getLocation();
+    const btn = current.querySelector('.loc-save');
+    if (place && btn) btn.replaceWith(saveButton(place));
   });
+
+  void relabelCoordinatePlaces();
 
   const alternatives = el('div', { class: 'loc-alts' });
   onLocation((place) => {

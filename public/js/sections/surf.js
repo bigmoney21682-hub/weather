@@ -12,8 +12,6 @@ import {
   onSavedSpots,
   saveSpot,
   removeSpot,
-  setDefaultSpot,
-  getDefaultSpot,
   placeId,
 } from '../store.js';
 
@@ -74,7 +72,7 @@ export function surfSection() {
     autocomplete: 'off',
   });
   const go = el('button', { class: 'mini-btn', type: 'submit', text: 'Go' });
-  const reset = el('button', { class: 'mini-btn ghost', type: 'button', text: 'Nearest beach' });
+  const reset = el('button', { class: 'mini-btn ghost', type: 'button', text: 'Nearest beach', title: 'Back to the beach nearest the location at the top of the page' });
   const form = el('form', { class: 'mini-form' }, input, go, reset);
 
   const ui = createSection({
@@ -139,16 +137,14 @@ export function surfSection() {
   });
 
   // A spot searched here overrides the page location for this section only,
-  // until "Use my location" puts it back in sync.
+  // until "Nearest beach" or a reload puts it back on the location bar's place.
   let override = null;
   // A spot chosen from the biggest-wave callout, or a saved pill on its break.
   let selected = null;
   let place = null;
   let token = 0;
-  // Set by a deliberate pick, so the spot that pick lands on becomes a pill.
-  // Browsing to the nearest beach on a location change is not a pick.
-  let saveNext = false;
-  // The spot currently on the card, as a saved-pill id, for the highlight.
+  // The spot currently on the card — what "Save spot" saves — and its pill id.
+  let shownSpot = null;
   let showingId = null;
 
   form.addEventListener('submit', async (e) => {
@@ -160,7 +156,6 @@ export function surfSection() {
     try {
       override = await api('/api/geocode', { q });
       selected = null;
-      saveNext = true;
       input.value = '';
       await load(override);
     } catch (err) {
@@ -179,9 +174,11 @@ export function surfSection() {
   });
 
   function selectSpot(spot) {
+    // Picking a beach here is a choice like a search: it holds until "Nearest
+    // beach" or the next visit, even while follow mode moves the page.
+    override = { lat: spot.lat, lon: spot.lon, label: spot.name, snap: true };
     selected = { lat: spot.lat, lon: spot.lon };
-    saveNext = true;
-    if (place) load(place);
+    load(override);
   }
 
   /** Open a saved pill: its own coast, wherever the page location is. */
@@ -191,29 +188,32 @@ export function surfSection() {
     load(override);
   }
 
-  // Saved spots, the same pills as the saved places at the top of the page:
-  // the name opens it, the star makes the surf card open on it, ✕ forgets it.
+  // Saved spots: the name opens it, ✕ forgets it. Spots join the list only
+  // through the Save button — looking at a beach does not save it. The card
+  // always opens on the location bar's place; a pill is a shortcut, not a default.
   let savedList = [];
   function renderSaved() {
     clear(savedBox);
-    if (!savedList.length) return;
+    const isSavedNow = Boolean(shownSpot && savedList.some((p) => p.id === showingId));
+    const save = shownSpot
+      ? el('button', {
+          class: `mini-btn spot-save${isSavedNow ? ' on' : ''}`,
+          type: 'button',
+          'aria-pressed': String(isSavedNow),
+          title: isSavedNow ? `Remove ${shownSpot.label} from saved spots` : `Save ${shownSpot.label}`,
+          text: isSavedNow ? '★ Saved' : '☆ Save spot',
+          onClick() {
+            if (isSavedNow) removeSpot(showingId);
+            else saveSpot(shownSpot);
+          },
+        })
+      : null;
     mount(savedBox,
-      el('span', { class: 'fine-print', text: 'Saved spots:' }),
+      savedList.length ? el('span', { class: 'fine-print', text: 'Saved spots:' }) : null,
       savedList.map((p) =>
         el(
           'div',
           { class: `place-pill${p.id === showingId ? ' active' : ''}` },
-          el('button', {
-            class: `place-star${p.isDefault ? ' is-default' : ''}`,
-            type: 'button',
-            title: p.isDefault ? 'The surf card opens here — tap to stop' : 'Open the surf card on this spot',
-            'aria-label': p.isDefault ? `${p.label} is the default surf spot` : `Make ${p.label} the default surf spot`,
-            'aria-pressed': String(Boolean(p.isDefault)),
-            text: p.isDefault ? '★' : '☆',
-            onClick() {
-              setDefaultSpot(p.id);
-            },
-          }),
           el('button', {
             class: 'place-pick',
             type: 'button',
@@ -235,6 +235,7 @@ export function surfSection() {
           }),
         ),
       ),
+      save,
     );
   }
   onSavedSpots((list) => {
@@ -261,8 +262,7 @@ export function surfSection() {
       const shown = data.spot
         ? { lat: data.spot.lat, lon: data.spot.lon, label: data.spot.name, snap: true }
         : { lat: place.lat, lon: place.lon, label: place.label, snap: false };
-      if (saveNext) saveSpot(shown);
-      saveNext = false;
+      shownSpot = shown;
       showingId = placeId(shown);
       renderSaved();
       render(data);
@@ -446,10 +446,8 @@ export function surfSection() {
     }
   }
 
-  // A default spot opens the card on it, ahead of whatever is nearest home.
-  const preferredSpot = getDefaultSpot();
-  if (preferredSpot) openSaved(preferredSpot);
-
+  // The card follows the location bar until a spot is searched or picked here,
+  // and every fresh visit starts back on the location bar's place.
   onLocation((home) => {
     if (override) return;
     // A spot picked off the old coast means nothing on the new one.

@@ -9,6 +9,7 @@ import { api, metersBetween } from './util.js';
 const KEY = 'weather.location.v1';
 const SAVED_KEY = 'weather.places.v1';
 const DEVICE_KEY = 'weather.devicefix.v1';
+const FOLLOW_KEY = 'weather.follow.v1';
 const listeners = new Set();
 const savedListeners = new Set();
 
@@ -39,8 +40,8 @@ function load() {
 
 function persist(place) {
   if (!place) return write(KEY, null);
-  // `follow` describes this moment in a drive, not the place — a reload starts
-  // parked, wherever the drive happened to end.
+  // `follow` describes this moment in a drive, not the place. Whether follow
+  // mode itself resumes on reload is kept separately, under FOLLOW_KEY.
   const { follow, ...rest } = place;
   write(KEY, rest);
 }
@@ -88,6 +89,49 @@ export function savePlace(place) {
   saved = [...saved, entry];
   persistSaved();
   return entry;
+}
+
+/** Is `place` already one of the saved pills? */
+export function isSaved(place) {
+  return Boolean(place && saved.some((p) => p.id === placeId(place)));
+}
+
+// Pills saved while the reverse geocoder was down carry bare coordinates as
+// their name. Ask again once per visit and give them their town back.
+const COORD_LABEL = /^-?\d+(\.\d+)?,\s*-?\d+(\.\d+)?$/;
+export async function relabelCoordinatePlaces() {
+  const stale = saved.filter((p) => COORD_LABEL.test(String(p.label || '').trim()));
+  let changed = false;
+  for (const p of stale) {
+    try {
+      const named = await api('/api/reverse', { lat: p.lat, lon: p.lon });
+      if (named?.label && !COORD_LABEL.test(named.label)) {
+        p.label = named.label;
+        changed = true;
+      }
+    } catch {
+      /* try again next visit */
+    }
+  }
+  if (changed) persistSaved();
+  if (current && COORD_LABEL.test(String(current.label || '').trim())) {
+    try {
+      const named = await api('/api/reverse', { lat: current.lat, lon: current.lon });
+      if (named?.label && !COORD_LABEL.test(named.label) && current) {
+        current = { ...current, label: named.label };
+        persist(current);
+        for (const fn of listeners) {
+          try {
+            fn(current);
+          } catch (err) {
+            console.error('location listener failed', err);
+          }
+        }
+      }
+    } catch {
+      /* keep the numbers */
+    }
+  }
 }
 
 export function removePlace(id) {
@@ -419,6 +463,11 @@ let followAnchor = null; // the fix the page is currently showing
 let followBusy = false;
 const followListeners = new Set();
 
+/** Was follow mode on when the page was last open? It resumes on the next visit. */
+export function wantsFollow() {
+  return read(FOLLOW_KEY, false) === true;
+}
+
 export function isFollowing() {
   return followWatch !== null;
 }
@@ -489,10 +538,14 @@ export function startFollowing({ onFix, onError } = {}) {
     },
     { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 },
   );
+  write(FOLLOW_KEY, true);
   emitFollow();
 }
 
 export function stopFollowing() {
+  // Only a deliberate stop lands here (the button, picking another place, a
+  // permission refusal) — closing the page does not — so the choice sticks.
+  write(FOLLOW_KEY, null);
   if (followWatch === null) return;
   navigator.geolocation.clearWatch(followWatch);
   followWatch = null;
