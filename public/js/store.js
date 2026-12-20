@@ -40,9 +40,10 @@ function load() {
 
 function persist(place) {
   if (!place) return write(KEY, null);
-  // `follow` describes this moment in a drive, not the place. Whether follow
+  // `relabel` marks a name arriving for coordinates already on screen, not a
+  // move. `follow` describes this moment in a drive, not the place. Whether follow
   // mode itself resumes on reload is kept separately, under FOLLOW_KEY.
-  const { follow, ...rest } = place;
+  const { follow, relabel, ...rest } = place;
   write(KEY, rest);
 }
 
@@ -118,7 +119,7 @@ export async function relabelCoordinatePlaces() {
     try {
       const named = await api('/api/reverse', { lat: current.lat, lon: current.lon });
       if (named?.label && !COORD_LABEL.test(named.label) && current) {
-        current = { ...current, label: named.label };
+        current = { ...current, label: named.label, relabel: true };
         persist(current);
         for (const fn of listeners) {
           try {

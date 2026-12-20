@@ -452,14 +452,14 @@ export function surfSection() {
 
   // The card follows the location bar until a spot is searched or picked here,
   // and every fresh visit starts back on the location bar's place.
-  // A new place at the top always moves the surf card with it, replacing any
-  // spot searched or picked here — whichever was chosen last wins. A label
-  // change on the same spot (a name arriving for bare coordinates) is not a move.
-  let lastHome = null;
+  // Anything done in the location bar moves the surf card with it, replacing
+  // any spot searched or picked here — whichever was chosen last wins. That
+  // includes choosing the place already on top (Follow me, Use my location, or
+  // its pill, landing where the page already is): skipping "no change" there
+  // is what left a surf pick stuck after Follow me. Only a name arriving for
+  // coordinates already on screen is not a move.
   onLocation((home) => {
-    const homeId = home ? placeId(home) : null;
-    if (homeId === lastHome && override) return;
-    lastHome = homeId;
+    if (home?.relabel) return;
     override = null;
     // A spot picked off the old coast means nothing on the new one.
     selected = null;
