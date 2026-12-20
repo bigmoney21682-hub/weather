@@ -6,12 +6,14 @@ import { createSection, statTile } from '../section.js';
 import { TimeChart } from '../chart.js';
 import { expandableBox } from '../expand.js';
 import { compass, windArrow } from '../icons.js';
+import { sortable, dragGrip } from '../sortable.js';
 import {
   onLocation,
   getLocation,
   onSavedSpots,
   saveSpot,
   removeSpot,
+  reorderSpots,
   placeId,
 } from '../store.js';
 
@@ -137,7 +139,7 @@ export function surfSection() {
   });
 
   // A spot searched here overrides the page location for this section only,
-  // until "Nearest beach" or a reload puts it back on the location bar's place.
+  // until the location bar moves, "Nearest beach", or a reload.
   let override = null;
   // A spot chosen from the biggest-wave callout, or a saved pill on its break.
   let selected = null;
@@ -174,8 +176,8 @@ export function surfSection() {
   });
 
   function selectSpot(spot) {
-    // Picking a beach here is a choice like a search: it holds until "Nearest
-    // beach" or the next visit, even while follow mode moves the page.
+    // Picking a beach here is a choice like a search: it holds until the
+    // location bar moves, "Nearest beach", or the next visit.
     override = { lat: spot.lat, lon: spot.lon, label: spot.name, snap: true };
     selected = { lat: spot.lat, lon: spot.lon };
     load(override);
@@ -213,7 +215,8 @@ export function surfSection() {
       savedList.map((p) =>
         el(
           'div',
-          { class: `place-pill${p.id === showingId ? ' active' : ''}` },
+          { class: `place-pill${p.id === showingId ? ' active' : ''}`, 'data-id': p.id },
+          dragGrip(el, p.label),
           el('button', {
             class: 'place-pick',
             type: 'button',
@@ -238,6 +241,7 @@ export function surfSection() {
       save,
     );
   }
+  sortable(savedBox, '.place-pill', reorderSpots);
   onSavedSpots((list) => {
     savedList = list;
     renderSaved();
@@ -448,8 +452,15 @@ export function surfSection() {
 
   // The card follows the location bar until a spot is searched or picked here,
   // and every fresh visit starts back on the location bar's place.
+  // A new place at the top always moves the surf card with it, replacing any
+  // spot searched or picked here — whichever was chosen last wins. A label
+  // change on the same spot (a name arriving for bare coordinates) is not a move.
+  let lastHome = null;
   onLocation((home) => {
-    if (override) return;
+    const homeId = home ? placeId(home) : null;
+    if (homeId === lastHome && override) return;
+    lastHome = homeId;
+    override = null;
     // A spot picked off the old coast means nothing on the new one.
     selected = null;
     if (!home) {

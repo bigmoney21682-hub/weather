@@ -142,6 +142,13 @@ export function removePlace(id) {
   persistSaved();
 }
 
+/** Put the saved places in the order given (by id), as dragged. */
+export function reorderPlaces(ids) {
+  const rank = new Map(ids.map((id, i) => [id, i]));
+  saved = [...saved].sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9));
+  persistSaved();
+}
+
 export function setDefaultPlace(id) {
   saved = saved.map((p) => ({ ...p, isDefault: p.id === id }));
   persistSaved();
@@ -195,6 +202,13 @@ export function saveSpot(spot) {
   spots = [...spots, entry];
   persistSpots();
   return entry;
+}
+
+/** Put the saved surf spots in the order given (by id), as dragged. */
+export function reorderSpots(ids) {
+  const rank = new Map(ids.map((id, i) => [id, i]));
+  spots = [...spots].sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9));
+  persistSpots();
 }
 
 export function removeSpot(id) {

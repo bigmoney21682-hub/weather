@@ -1,6 +1,7 @@
 // The sticky location bar at the top of the page. Every section reads from it.
 
 import { el, clear, mount, accuracyLabel } from './util.js';
+import { sortable, dragGrip } from './sortable.js';
 import {
   getLocation,
   onLocation,
@@ -10,6 +11,7 @@ import {
   setLocation,
   savePlace,
   removePlace,
+  reorderPlaces,
   setDefaultPlace,
   onSavedPlaces,
   onFollowChange,
@@ -193,8 +195,9 @@ export function locationBar() {
   });
 
   // Saved places. Tap the name to switch to one, the star to make it the place
-  // this page opens on, the ✕ to forget it.
+  // this page opens on, the ✕ to forget it, and drag the grip to reorder.
   const places = el('div', { class: 'place-pills' });
+  sortable(places, '.place-pill', reorderPlaces);
 
   onSavedPlaces((list) => {
     clear(places);
@@ -205,7 +208,8 @@ export function locationBar() {
       list.map((p) =>
         el(
           'div',
-          { class: `place-pill${active && p.id === placeId(active) ? ' active' : ''}` },
+          { class: `place-pill${active && p.id === placeId(active) ? ' active' : ''}`, 'data-id': p.id },
+          dragGrip(el, p.label),
           el('button', {
             class: `place-star${p.isDefault ? ' is-default' : ''}`,
             type: 'button',

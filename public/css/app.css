@@ -2585,3 +2585,40 @@ main > :nth-child(n + 6) { animation-delay: 0.2s; }
     zoom: calc(1 / var(--ui-scale));
   }
 }
+
+/* ------------------------------------------------- drag to reorder pills -- */
+
+.drag-grip {
+  display: grid;
+  place-items: center;
+  padding: 0 2px 0 9px;
+  color: var(--ink-faint);
+  font-size: 13px;
+  cursor: grab;
+  /* The grip owns the gesture: without this a finger on it scrolls the page. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.drag-grip:hover {
+  color: var(--ink);
+}
+
+.place-pills.sorting,
+.place-pills.sorting * {
+  cursor: grabbing !important;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.place-pill.dragging {
+  opacity: 0.75;
+  border-color: var(--accent);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+/* The grip now leads each pill, so the button after it needs no extra inset. */
+.drag-grip + .place-star {
+  padding-left: 4px !important;
+}

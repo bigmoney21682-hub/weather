@@ -75,8 +75,9 @@ const MAP_MAX_ZOOM = 19;
 // not have. NEXRAD reaches zoom 16, so this leaves it untouched.
 const ZOOM_HEADROOM = 2;
 
-// The opening view: Florida from Pensacola to Key West, plus a margin of the
-// Gulf, south Georgia and the western Bahamas. [[south, west], [north, east]].
+// Sets the opening zoom: wide enough to fit Florida from Pensacola to Key West,
+// plus a margin of the Gulf, south Georgia and the western Bahamas, although
+// the view is centred on home rather than on the state. [[south, west], [north, east]].
 const FLORIDA_VIEW = [[23.8, -88.4], [31.6, -78.9]];
 
 // Longest we will sit on a progress bar. Every tile resolves one way or the
@@ -154,16 +155,21 @@ export function radarSection() {
   let progressTimer = null;
 
   /**
-   * The view the map opens on: all of Florida and a margin of the Gulf, the
-   * Keys and the Bahamas around it, for any home inside that box. Anywhere
-   * else gets the old close-in view centred on home.
+   * The view the map opens on: centred exactly on home, at the zoom that fits
+   * Florida and its margin in this map's box. Centring on home rather than on
+   * the state can push the far end of the state off one edge on a narrow
+   * phone; an even fit around home needed a whole zoom level more and read as
+   * a map of the Caribbean. With no home yet, Florida itself.
    */
   function homeView(place, animate = false) {
     if (!map) return;
-    const [[s, w], [n, e]] = FLORIDA_VIEW;
-    const inside = place && place.lat >= s && place.lat <= n && place.lon >= w && place.lon <= e;
-    if (!place || inside) map.fitBounds(FLORIDA_VIEW, { animate });
-    else map.setView([place.lat, place.lon], Math.max(map.getZoom(), 8), { animate });
+    if (!place) return map.fitBounds(FLORIDA_VIEW, { animate });
+    map.setView([place.lat, place.lon], map.getBoundsZoom(FLORIDA_VIEW), { animate });
+  }
+
+  /** Centre on home at whatever zoom the map is at now. */
+  function centerOn(place, animate = false) {
+    if (map && place) map.setView([place.lat, place.lon], map.getZoom(), { animate });
   }
 
   function ensureMap() {
@@ -519,7 +525,7 @@ export function radarSection() {
   });
   recenter.addEventListener('click', () => {
     const place = getLocation();
-    if (map) homeView(getLocation(), true);
+    centerOn(getLocation(), true);
   });
 
   /* --------------------------------------------------------- fullscreen -- */
@@ -643,11 +649,12 @@ export function radarSection() {
     if (!place) return;
     if (marker) marker.remove();
     marker = homeMarker(map, place.lat, place.lon, place.label);
-    // A move that stays on screen (follow mode, mostly) leaves the view alone;
-    // one that lands off screen goes back to the opening view.
+    // The first place gets the opening view; later moves (a search, follow
+    // mode) recentre on the new spot and keep the zoom the user has set.
     const first = !placedOnce;
     placedOnce = true;
-    if (first || !map.getBounds().contains([place.lat, place.lon])) homeView(place);
+    if (first) homeView(place);
+    else centerOn(place);
     ui.setSubtitle(`Last hour of precipitation near ${place.label}`);
     // Moving can cross into or out of NEXRAD's footprint, which changes both
     // the feed and the tile geometry, so the frames are refetched for the point.
